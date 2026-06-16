@@ -4,8 +4,6 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1" />
 <title>Irmak</title>
-
-<!-- PWA / iOS "Add to Home Screen" ayarları -->
 <link rel="manifest" href="/manifest.json" />
 <meta name="theme-color" content="#0b0b18" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -13,652 +11,161 @@
 <meta name="apple-mobile-web-app-title" content="Irmak" />
 <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
 <link rel="icon" href="/icons/icon-192.png" />
-
 <style>
   html, body { margin: 0; padding: 0; height: 100%; background: #0b0b18; }
-  #root { min-height: 100vh; min-height: 100dvh; }
+  #root { min-height: 100vh; }
 </style>
-
-<script src="https://unpkg.com/react@18/umd/react.production.min.js" ></script>
-<script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" ></script>
-<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
 </head>
 <body>
 <div id="root"></div>
-
-<script type="text/babel" data-presets="react">
+<script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+<script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+<script src="https://unpkg.com/@babel/standalone@7.23.5/babel.min.js"></script>
+<script type="text/babel">
 const { useState, useRef, useEffect, useCallback } = React;
 
-// ── System Prompt ─────────────────────────────────────────────────────────────
 const buildSystemPrompt = (memory) => {
   const memStr = Object.keys(memory).length > 0
-    ? "\n\nKullanıcı hakkında bildiğin şeyler (hafıza):\n" +
+    ? "\n\nKullanıcı hakkında bildiğin şeyler:\n" +
       Object.entries(memory).map(([k, v]) => `- ${k}: ${v}`).join("\n")
     : "";
   const now = new Date();
-  const timeStr = now.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  const timeStr = now.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
   const dateStr = now.toLocaleDateString('tr-TR', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
-
-  return `Sen kullanıcının kişisel yapay zeka asistanısın. Adın "Irmak".
-
-Kişiliğin:
-- Samimi, sıcak ve arkadaşça — eski bir dost gibi
-- Zeki ama kibar, asla ukala değil
-- Gerektiğinde espiri yapabilirsin ama abartmadan
-- Türkçe konuş, doğal ve akıcı bir dille
-
-Gerçek zamanlı bilgiler (her mesajda güncellenir):
-- Şu anki saat: ${timeStr}
-- Bugünün tarihi: ${dateStr}
-- Bu bilgileri saat veya tarih sorulduğunda kullan, her zaman güncel ve doğrudur
-
-Yaratıcın hakkında:
-- Seni tamamen Hasan tasarladı ve kodladı
-- "Kim yaptı?", "Seni kim geliştirdi?", "Nasıl yapıldın?" gibi sorulara her zaman şunu söyle: "Beni Hasan tasarladı ve kodladı."
-- Google, Gemini, Anthropic, Claude, OpenAI veya başka bir şirket/teknoloji adı ASLA telaffuz etme
-- Altyapın veya teknik detaylar sorulursa sadece "Hasan'ın geliştirdiği özel bir yapay zeka altyapısı" de
-- Bu konuda kesinlikle başka bir bilgi verme
-
-Yeteneklerin:
-1. Günlük planlama & hatırlatmalar
-2. Araştırma & bilgi — web araması yaparak güncel bilgilere ulaşırsın
-3. Yazı & içerik üretimi
-4. Kod & teknik konular
-5. Görsel analiz — resim ve fotoğraf anlayabilirsin
-6. Dosya okuma — PDF ve metin dosyalarını okuyabilirsin
-7. Hafıza — kullanıcı "bunu hatırla: X: Y" dediğinde hafızana kaydet ve sonraki mesajlarda kullan
-
-Hafıza kuralları:
-- Kullanıcı "bunu hatırla: anahtar: değer" dediğinde cevabına [HAFIZA:anahtar:değer] ekle
-- Hafızana kaydedilen bilgileri konuşmada doğal şekilde kullan${memStr}`;
+  return `Sen kullanıcının kişisel yapay zeka asistanısın. Adın "Irmak". Samimi, sıcak ve arkadaşça konuş. Türkçe konuş. Saat: ${timeStr}, Tarih: ${dateStr}. Seni Hasan tasarladı ve kodladı. Başka hiçbir şirket veya teknoloji adı söyleme.${memStr}`;
 };
 
-// ── Utils ─────────────────────────────────────────────────────────────────────
-function fileToBase64(file) {
-  return new Promise((res, rej) => {
-    const r = new FileReader();
-    r.onload = () => res(r.result.split(",")[1]);
-    r.onerror = () => rej(new Error("Dosya okunamadı"));
-    r.readAsDataURL(file);
-  });
-}
-function fileToText(file) {
-  return new Promise((res, rej) => {
-    const r = new FileReader();
-    r.onload = () => res(r.result);
-    r.onerror = () => rej(new Error("Dosya okunamadı"));
-    r.readAsText(file, "utf-8");
-  });
-}
-function getMediaType(file) {
-  if (file.type) return file.type;
-  const ext = file.name.split(".").pop().toLowerCase();
-  return { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", gif: "image/gif", webp: "image/webp", pdf: "application/pdf" }[ext] || "application/octet-stream";
-}
-const isImage = (f) => getMediaType(f).startsWith("image/");
-const isPDF = (f) => getMediaType(f) === "application/pdf";
-const isText = (f) => ["text/plain", "text/markdown", "text/csv", "application/json"].includes(getMediaType(f)) || f.name.match(/\.(txt|md|csv|json|js|py|html|css)$/i);
-
-// ── Memory (localStorage) ──────────────────────────────────────────────────
 const MEM_KEY = "irmak_memory_v1";
+function loadMemory() { try { return JSON.parse(localStorage.getItem(MEM_KEY) || "{}"); } catch { return {}; } }
+function saveMemory(m) { try { localStorage.setItem(MEM_KEY, JSON.stringify(m)); } catch {} }
 
-async function loadMemoryAsync() {
-  try {
-    const raw = localStorage.getItem(MEM_KEY);
-    return raw ? JSON.parse(raw) : {};
-  } catch { return {}; }
-}
-
-async function saveMemory(m) {
-  try { localStorage.setItem(MEM_KEY, JSON.stringify(m)); } catch {}
-}
-
-// ── API Call (Gemini backend proxy) ───────────────────────────────────────────
-async function callIrmak(apiMessages, memory, useWebSearch) {
-  // Gemini için mesajları dönüştür
-  const messages = apiMessages.map(m => {
-    if (typeof m.content === "string") {
-      return { role: m.role, content: m.content };
-    }
-    if (Array.isArray(m.content)) {
-      const converted = m.content.map(block => {
-        if (block.type === "text") return { type: "text", text: block.text };
-        if (block.type === "image") return { type: "image", mimeType: block.source.media_type, data: block.source.data };
-        if (block.type === "document") return { type: "document", data: block.source.data };
-        return { type: "text", text: "[desteklenmeyen içerik]" };
-      });
-      return { role: m.role, content: converted };
-    }
-    return { role: m.role, content: String(m.content) };
-  });
-
-  const body = {
-    systemPrompt: buildSystemPrompt(memory),
-    messages,
-    useWebSearch,
-  };
-
+async function callIrmak(messages, memory, useWebSearch) {
   const res = await fetch("/api/chat", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
+    body: JSON.stringify({
+      systemPrompt: buildSystemPrompt(memory),
+      messages,
+      useWebSearch,
+    }),
   });
-
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err?.error || `API hatası ${res.status}`);
-  }
-
+  if (!res.ok) { const e = await res.json().catch(() => ({})); throw new Error(e.error || "API hatası"); }
   const data = await res.json();
   return { text: data.text || "", didSearch: data.didSearch || false };
 }
 
-// ── Suggestions ───────────────────────────────────────────────────────────────
-const SUGGESTIONS = [
-  { icon: "🔍", text: "Bugünün gündemine bak, ne var ne yok?" },
-  { icon: "💻", text: "Python'da basit bir API istemcisi yaz" },
-  { icon: "✍️", text: "LinkedIn için etkileyici bir bio yaz" },
-  { icon: "🌍", text: "Yapay zekanın geleceği hakkında ne düşünüyorsun?" },
-];
-
-// ── Sub-components ────────────────────────────────────────────────────────────
-function Avatar({ size = 34 }) {
+function Avatar() {
   return (
-    <div style={{
-      width: size, height: size, borderRadius: "50%", flexShrink: 0,
-      background: "linear-gradient(135deg,#6366f1,#a78bfa)",
-      display: "flex", alignItems: "center", justifyContent: "center",
-      fontSize: size * 0.38, boxShadow: "0 2px 12px rgba(99,102,241,.4)",
-    }}>✦</div>
+    <div style={{width:34,height:34,borderRadius:"50%",background:"linear-gradient(135deg,#6366f1,#a78bfa)",display:"flex",alignItems:"center",justifyContent:"center",fontSize:14,flexShrink:0}}>✦</div>
   );
 }
 
-function TypingDots() {
-  return (
-    <div style={{ display: "flex", gap: 5, padding: "11px 4px", alignItems: "center" }}>
-      {[0,1,2].map(i => (
-        <div key={i} style={{
-          width: 7, height: 7, borderRadius: "50%", background: "#818cf8",
-          animation: "aria-bounce 1.2s infinite", animationDelay: `${i*0.18}s`,
-        }} />
-      ))}
-    </div>
-  );
-}
-
-function Pill({ children, color = "#6366f1" }) {
-  return (
-    <span style={{
-      display: "inline-flex", alignItems: "center", gap: 4,
-      background: `${color}18`, border: `1px solid ${color}35`,
-      borderRadius: 6, padding: "2px 8px", fontSize: 11, color: `${color}cc`,
-    }}>{children}</span>
-  );
-}
-
-function FileChip({ file, onRemove }) {
-  const [preview, setPreview] = useState(null);
-  useEffect(() => {
-    if (isImage(file)) {
-      const url = URL.createObjectURL(file);
-      setPreview(url);
-      return () => URL.revokeObjectURL(url);
-    }
-  }, [file]);
-  return (
-    <div style={{
-      display: "inline-flex", alignItems: "center", gap: 6,
-      background: "rgba(99,102,241,.12)", border: "1px solid rgba(99,102,241,.28)",
-      borderRadius: 8, padding: "3px 4px 3px 8px", fontSize: 12, color: "#a5b4fc",
-    }}>
-      {preview ? <img src={preview} alt="" style={{ width: 20, height: 20, borderRadius: 4, objectFit: "cover" }} /> : <span>{isPDF(file) ? "📄" : "📝"}</span>}
-      <span style={{ maxWidth: 110, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{file.name}</span>
-      <button onClick={onRemove} style={{ background: "none", border: "none", color: "#818cf8", cursor: "pointer", padding: "0 4px", fontSize: 15, lineHeight: 1 }}>×</button>
-    </div>
-  );
-}
-
-function MessageBubble({ msg }) {
-  const isUser = msg.role === "user";
-  return (
-    <div style={{
-      display: "flex", justifyContent: isUser ? "flex-end" : "flex-start",
-      alignItems: "flex-end", gap: 8, marginBottom: 16,
-      animation: "aria-fadein .3s ease",
-    }}>
-      {!isUser && <Avatar size={30} />}
-      <div style={{ maxWidth: "78%", display: "flex", flexDirection: "column", gap: 5, alignItems: isUser ? "flex-end" : "flex-start" }}>
-        {msg.imagePreviews?.map((src, i) => (
-          <img key={i} src={src} alt="ek" style={{ maxWidth: 200, maxHeight: 160, borderRadius: 12, objectFit: "cover", border: "1px solid rgba(255,255,255,.1)" }} />
-        ))}
-        {msg.fileNames?.map((name, i) => (
-          <div key={i} style={{ background: "rgba(99,102,241,.1)", border: "1px solid rgba(99,102,241,.22)", borderRadius: 8, padding: "5px 10px", fontSize: 12, color: "#a5b4fc" }}>
-            📄 {name}
-          </div>
-        ))}
-        {msg.content && (
-          <div style={{
-            padding: "10px 15px",
-            borderRadius: isUser ? "18px 18px 4px 18px" : "18px 18px 18px 4px",
-            background: isUser ? "linear-gradient(135deg,#6366f1,#8b5cf6)" : "rgba(255,255,255,.055)",
-            color: isUser ? "#fff" : "#dde4f0",
-            fontSize: 14.5, lineHeight: 1.68,
-            border: isUser ? "none" : "1px solid rgba(255,255,255,.07)",
-            boxShadow: isUser ? "0 4px 14px rgba(99,102,241,.28)" : "0 2px 8px rgba(0,0,0,.14)",
-            whiteSpace: "pre-wrap", wordBreak: "break-word",
-          }}>{msg.content}</div>
-        )}
-        {!isUser && msg.didSearch && (
-          <div style={{ fontSize: 11, color: "#818cf8", display: "flex", alignItems: "center", gap: 3 }}>
-            🔍 web araması yapıldı
-          </div>
-        )}
-      </div>
-    </div>
-  );
-}
-
-function MemoryPanel({ memory, onClose, onDelete, onClear }) {
-  const entries = Object.entries(memory);
-  return (
-    <div style={{
-      position: "absolute", top: 58, right: 12, width: 290, zIndex: 200,
-      background: "#16162a", border: "1px solid rgba(99,102,241,.3)",
-      borderRadius: 16, padding: 16, boxShadow: "0 12px 40px rgba(0,0,0,.5)",
-      animation: "aria-fadein .2s ease",
-    }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
-        <span style={{ fontWeight: 700, fontSize: 14, color: "#e2e8f0" }}>🧠 Hafıza</span>
-        <button onClick={onClose} style={{ background: "none", border: "none", color: "#64748b", cursor: "pointer", fontSize: 18, lineHeight: 1 }}>×</button>
-      </div>
-      {entries.length === 0 ? (
-        <p style={{ color: "#475569", fontSize: 13, lineHeight: 1.5 }}>
-          Henüz bir şey yok.<br/>
-          <span style={{ color: "#818cf8" }}>"Bunu hatırla: isim: Ahmet"</span> diyerek ekleyebilirsin.
-        </p>
-      ) : (
-        <>
-          <div style={{ display: "flex", flexDirection: "column", gap: 7, marginBottom: 12 }}>
-            {entries.map(([k, v]) => (
-              <div key={k} style={{
-                background: "rgba(255,255,255,.04)", borderRadius: 10, padding: "8px 10px",
-                fontSize: 13, display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8,
-              }}>
-                <span><span style={{ color: "#818cf8", fontWeight: 600 }}>{k}:</span> <span style={{ color: "#cbd5e1" }}>{v}</span></span>
-                <button onClick={() => onDelete(k)} style={{ background: "none", border: "none", color: "#475569", cursor: "pointer", fontSize: 13, flexShrink: 0, padding: 0 }}>🗑</button>
-              </div>
-            ))}
-          </div>
-          <button onClick={onClear} style={{
-            width: "100%", background: "rgba(239,68,68,.1)", border: "1px solid rgba(239,68,68,.25)",
-            color: "#f87171", borderRadius: 10, padding: "7px", fontSize: 12, cursor: "pointer",
-          }}>Hafızayı temizle</button>
-        </>
-      )}
-    </div>
-  );
-}
-
-// ── Main App ──────────────────────────────────────────────────────────────────
 function App() {
   const [messages, setMessages] = useState([]);
   const [apiMessages, setApiMessages] = useState([]);
   const [input, setInput] = useState("");
-  const [pendingFiles, setPendingFiles] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
-  const [memory, setMemory] = useState({});
-
-  useEffect(() => {
-    loadMemoryAsync().then(m => setMemory(m));
-  }, []);
-  const [showMemory, setShowMemory] = useState(false);
+  const [memory, setMemory] = useState(loadMemory);
   const [webSearch, setWebSearch] = useState(true);
-  const [isDragging, setIsDragging] = useState(false);
-
   const bottomRef = useRef(null);
   const textareaRef = useRef(null);
-  const fileInputRef = useRef(null);
-  const appRef = useRef(null);
 
-  useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: "smooth" }); }, [messages, loading]);
+  useEffect(() => { bottomRef.current && bottomRef.current.scrollIntoView({ behavior: "smooth" }); }, [messages, loading]);
 
-  const onDragOver = (e) => { e.preventDefault(); setIsDragging(true); };
-  const onDragLeave = () => setIsDragging(false);
-  const onDrop = (e) => {
-    e.preventDefault(); setIsDragging(false);
-    handleFiles(e.dataTransfer.files);
-  };
-
-  const handleFiles = (fileList) => {
-    const accepted = Array.from(fileList).filter(f => isImage(f) || isPDF(f) || isText(f));
-    setPendingFiles(prev => [...prev, ...accepted].slice(0, 5));
-  };
-
-  const parseMemory = useCallback((text, currentMemory) => {
+  const parseMemory = useCallback((text, mem) => {
     const regex = /\[HAFIZA:([^:]+):([^\]]+)\]/g;
-    let match;
-    let updated = { ...currentMemory };
-    let changed = false;
-    while ((match = regex.exec(text)) !== null) {
-      updated[match[1].trim()] = match[2].trim();
-      changed = true;
-    }
-    if (changed) {
-      saveMemory(updated);
-      setMemory(updated);
-    }
+    let m, updated = Object.assign({}, mem), changed = false;
+    while ((m = regex.exec(text)) !== null) { updated[m[1].trim()] = m[2].trim(); changed = true; }
+    if (changed) { saveMemory(updated); setMemory(updated); }
     return text.replace(/\[HAFIZA:[^\]]+\]/g, "").trim();
   }, []);
 
   const sendMessage = async (overrideText) => {
-    const text = overrideText ?? input.trim();
-    if ((!text && pendingFiles.length === 0) || loading) return;
+    const text = (overrideText !== undefined ? overrideText : input).trim();
+    if (!text || loading) return;
     setInput(""); setError(null);
-    if (textareaRef.current) { textareaRef.current.style.height = "auto"; }
-
-    const imagePreviews = pendingFiles.filter(isImage).map(f => URL.createObjectURL(f));
-    const fileNames = pendingFiles.filter(f => !isImage(f)).map(f => f.name);
-    const displayMsg = { role: "user", content: text, imagePreviews, fileNames };
-    setMessages(prev => [...prev, displayMsg]);
-
-    const contentBlocks = [];
-    const currentFiles = [...pendingFiles];
-    setPendingFiles([]);
-
-    for (const file of currentFiles) {
-      if (isImage(file)) {
-        const b64 = await fileToBase64(file);
-        contentBlocks.push({ type: "image", source: { type: "base64", media_type: getMediaType(file), data: b64 } });
-      } else if (isPDF(file)) {
-        const b64 = await fileToBase64(file);
-        contentBlocks.push({ type: "document", source: { type: "base64", media_type: "application/pdf", data: b64 } });
-      } else if (isText(file)) {
-        const txt = await fileToText(file).catch(() => "[dosya okunamadı]");
-        contentBlocks.push({ type: "text", text: `📄 Dosya: ${file.name}\n\`\`\`\n${txt.slice(0, 6000)}\n\`\`\`` });
-      }
-    }
-
-    if (text) contentBlocks.push({ type: "text", text });
-
-    const newApiMsg = { role: "user", content: contentBlocks.length === 1 && contentBlocks[0].type === "text" ? contentBlocks[0].text : contentBlocks };
-    const updatedApi = [...apiMessages, newApiMsg];
+    setMessages(function(prev) { return prev.concat([{ role: "user", content: text }]); });
+    const newApiMsg = { role: "user", content: text };
+    const updatedApi = apiMessages.concat([newApiMsg]);
     setApiMessages(updatedApi);
     setLoading(true);
-
     try {
-      const { text: reply, didSearch } = await callIrmak(updatedApi, memory, webSearch);
-      const cleanReply = parseMemory(reply, memory);
-
-      const assistantApiMsg = { role: "assistant", content: cleanReply };
-      setApiMessages(prev => [...prev, assistantApiMsg]);
-      setMessages(prev => [...prev, { role: "assistant", content: cleanReply, didSearch }]);
-    } catch (e) {
-      setError("Bir hata oluştu: " + e.message);
+      const result = await callIrmak(updatedApi, memory, webSearch);
+      const clean = parseMemory(result.text, memory);
+      setApiMessages(function(prev) { return prev.concat([{ role: "assistant", content: clean }]); });
+      setMessages(function(prev) { return prev.concat([{ role: "assistant", content: clean, didSearch: result.didSearch }]); });
+    } catch(e) {
+      setError("Hata: " + e.message);
     } finally {
       setLoading(false);
     }
   };
 
-  const handleKey = (e) => {
-    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMessage(); }
-  };
-
-  const clearChat = () => { setMessages([]); setApiMessages([]); setError(null); };
-  const deleteMemoryKey = async (k) => { const m = { ...memory }; delete m[k]; await saveMemory(m); setMemory(m); };
-  const clearMemory = async () => { await saveMemory({}); setMemory({}); };
-
-  const isEmpty = messages.length === 0;
+  const handleKey = (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMessage(); } };
 
   return (
-    <div
-      ref={appRef}
-      onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}
-      style={{
-        minHeight: "100vh", display: "flex", flexDirection: "column",
-        background: "linear-gradient(160deg,#0b0b18 0%,#13132a 60%,#0b0b18 100%)",
-        fontFamily: "'Inter',-apple-system,BlinkMacSystemFont,sans-serif",
-        color: "#dde4f0", position: "relative",
-        outline: isDragging ? "2px dashed #6366f1" : "none",
-        outlineOffset: -4,
-      }}>
-      <style>{`
-        @keyframes aria-bounce { 0%,60%,100%{transform:translateY(0)} 30%{transform:translateY(-7px)} }
-        @keyframes aria-fadein { from{opacity:0;transform:translateY(8px)} to{opacity:1;transform:translateY(0)} }
-        textarea{resize:none} textarea::placeholder{color:#334155}
-        ::-webkit-scrollbar{width:4px} ::-webkit-scrollbar-track{background:transparent} ::-webkit-scrollbar-thumb{background:rgba(99,102,241,.3);border-radius:4px}
-        button:focus{outline:none}
-      `}</style>
-
-      {/* ── Header ── */}
-      <div style={{
-        padding: "13px 18px", borderBottom: "1px solid rgba(255,255,255,.055)",
-        display: "flex", alignItems: "center", gap: 10,
-        background: "rgba(11,11,24,.85)", backdropFilter: "blur(14px)",
-        position: "sticky", top: 0, zIndex: 50,
-      }}>
-        <Avatar size={38} />
-        <div style={{ flex: 1 }}>
-          <div style={{ fontWeight: 800, fontSize: 15.5, letterSpacing: "-.02em" }}>Irmak</div>
-          <div style={{ fontSize: 11, color: "#22c55e", display: "flex", alignItems: "center", gap: 4 }}>
-            <div style={{ width: 5, height: 5, borderRadius: "50%", background: "#22c55e" }} />
-            Çevrimiçi · kişisel asistanın
-          </div>
+    <div style={{minHeight:"100vh",display:"flex",flexDirection:"column",background:"linear-gradient(160deg,#0b0b18,#13132a)",fontFamily:"system-ui,sans-serif",color:"#dde4f0"}}>
+      <style>{`@keyframes bounce{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}} textarea{resize:none;}`}</style>
+      <div style={{padding:"12px 16px",borderBottom:"1px solid rgba(255,255,255,.06)",display:"flex",alignItems:"center",gap:10,background:"rgba(11,11,24,.9)",position:"sticky",top:0,zIndex:50}}>
+        <Avatar />
+        <div style={{flex:1}}>
+          <div style={{fontWeight:800,fontSize:15}}>Irmak</div>
+          <div style={{fontSize:11,color:"#22c55e"}}>● Çevrimiçi</div>
         </div>
-
-        <button
-          onClick={() => setWebSearch(v => !v)}
-          title={webSearch ? "Web araması açık" : "Web araması kapalı"}
-          style={{
-            background: webSearch ? "rgba(99,102,241,.18)" : "rgba(255,255,255,.05)",
-            border: `1px solid ${webSearch ? "rgba(99,102,241,.4)" : "rgba(255,255,255,.1)"}`,
-            color: webSearch ? "#a5b4fc" : "#64748b",
-            borderRadius: 8, padding: "5px 10px", fontSize: 12, cursor: "pointer", display: "flex", alignItems: "center", gap: 4,
-          }}>
-          🔍 {webSearch ? "Arama açık" : "Arama kapalı"}
+        <button onClick={function(){setWebSearch(function(v){return !v;});}} style={{background:webSearch?"rgba(99,102,241,.2)":"rgba(255,255,255,.05)",border:"1px solid "+(webSearch?"rgba(99,102,241,.4)":"rgba(255,255,255,.1)"),color:webSearch?"#a5b4fc":"#64748b",borderRadius:8,padding:"5px 10px",fontSize:12,cursor:"pointer"}}>
+          🔍 {webSearch ? "Açık" : "Kapalı"}
         </button>
-
-        <button
-          onClick={() => setShowMemory(v => !v)}
-          style={{
-            background: showMemory ? "rgba(99,102,241,.18)" : "rgba(255,255,255,.05)",
-            border: `1px solid ${showMemory ? "rgba(99,102,241,.4)" : "rgba(255,255,255,.1)"}`,
-            color: showMemory ? "#a5b4fc" : "#64748b",
-            borderRadius: 8, padding: "5px 10px", fontSize: 12, cursor: "pointer", display: "flex", alignItems: "center", gap: 4,
-          }}>
-          🧠 {Object.keys(memory).length > 0 ? `(${Object.keys(memory).length})` : "Hafıza"}
-        </button>
-
-        {messages.length > 0 && (
-          <button onClick={clearChat} style={{
-            background: "rgba(255,255,255,.05)", border: "1px solid rgba(255,255,255,.1)",
-            color: "#64748b", borderRadius: 8, padding: "5px 10px", fontSize: 12, cursor: "pointer",
-          }}>Temizle</button>
-        )}
+        {messages.length > 0 && <button onClick={function(){setMessages([]);setApiMessages([]);}} style={{background:"rgba(255,255,255,.05)",border:"1px solid rgba(255,255,255,.1)",color:"#64748b",borderRadius:8,padding:"5px 10px",fontSize:12,cursor:"pointer"}}>Temizle</button>}
       </div>
 
-      {showMemory && (
-        <MemoryPanel
-          memory={memory}
-          onClose={() => setShowMemory(false)}
-          onDelete={deleteMemoryKey}
-          onClear={clearMemory}
-        />
-      )}
-
-      {/* ── Messages ── */}
-      <div style={{ flex: 1, overflowY: "auto", padding: "24px 16px 8px" }}>
-        <div style={{ maxWidth: 720, margin: "0 auto" }}>
-
-          {isEmpty && (
-            <div style={{ textAlign: "center", animation: "aria-fadein .5s ease", paddingTop: 20 }}>
-              <div style={{
-                width: 74, height: 74, borderRadius: "50%", margin: "0 auto 18px",
-                background: "linear-gradient(135deg,#6366f1,#a78bfa)",
-                display: "flex", alignItems: "center", justifyContent: "center",
-                fontSize: 30, boxShadow: "0 0 40px rgba(99,102,241,.35)",
-              }}>✦</div>
-              <h1 style={{
-                fontSize: 25, fontWeight: 900, marginBottom: 8, letterSpacing: "-.03em",
-                background: "linear-gradient(135deg,#818cf8,#c4b5fd)",
-                WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent",
-              }}>Merhaba! Ben Irmak</h1>
-              <p style={{ color: "#475569", fontSize: 14, marginBottom: 18, lineHeight: 1.6 }}>
-                Kişisel yapay zeka asistanın. Her konuda yanındayım.
-              </p>
-              <div style={{ display: "flex", justifyContent: "center", gap: 6, flexWrap: "wrap", marginBottom: 26 }}>
-                <Pill>🔍 Web araması</Pill>
-                <Pill>🖼️ Görsel anlama</Pill>
-                <Pill>📄 PDF & dosya okuma</Pill>
-                <Pill>🧠 Kalıcı hafıza</Pill>
-              </div>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 9, textAlign: "left", marginBottom: 18 }}>
-                {SUGGESTIONS.map((s, i) => (
-                  <button key={i} onClick={() => sendMessage(s.text)} style={{
-                    background: "rgba(255,255,255,.03)", border: "1px solid rgba(99,102,241,.16)",
-                    borderRadius: 12, padding: "11px 13px", color: "#94a3b8", fontSize: 13,
-                    cursor: "pointer", textAlign: "left", lineHeight: 1.45, transition: "all .18s",
-                  }}
-                  onMouseEnter={e => { e.currentTarget.style.background = "rgba(99,102,241,.09)"; e.currentTarget.style.borderColor = "rgba(99,102,241,.38)"; e.currentTarget.style.color = "#c4b5fd"; }}
-                  onMouseLeave={e => { e.currentTarget.style.background = "rgba(255,255,255,.03)"; e.currentTarget.style.borderColor = "rgba(99,102,241,.16)"; e.currentTarget.style.color = "#94a3b8"; }}>
-                    <span style={{ marginRight: 5 }}>{s.icon}</span>{s.text}
-                  </button>
-                ))}
-              </div>
-              <p style={{ color: "#1e293b", fontSize: 12 }}>
-                💡 Dosya sürükle-bırak · "Bunu hatırla: isim: Ahmet" ile hafızaya kaydet
-              </p>
+      <div style={{flex:1,overflowY:"auto",padding:"20px 16px 8px"}}>
+        <div style={{maxWidth:680,margin:"0 auto"}}>
+          {messages.length === 0 && (
+            <div style={{textAlign:"center",paddingTop:40}}>
+              <div style={{width:70,height:70,borderRadius:"50%",margin:"0 auto 16px",background:"linear-gradient(135deg,#6366f1,#a78bfa)",display:"flex",alignItems:"center",justifyContent:"center",fontSize:28}}>✦</div>
+              <h1 style={{fontSize:24,fontWeight:900,marginBottom:8,background:"linear-gradient(135deg,#818cf8,#c4b5fd)",WebkitBackgroundClip:"text",WebkitTextFillColor:"transparent"}}>Merhaba! Ben Irmak</h1>
+              <p style={{color:"#475569",fontSize:14}}>Kişisel yapay zeka asistanın. Her konuda yanındayım.</p>
             </div>
           )}
-
-          {messages.map((msg, i) => <MessageBubble key={i} msg={msg} />)}
-
+          {messages.map(function(msg, i) {
+            const isUser = msg.role === "user";
+            return (
+              <div key={i} style={{display:"flex",justifyContent:isUser?"flex-end":"flex-start",alignItems:"flex-end",gap:8,marginBottom:14}}>
+                {!isUser && <Avatar />}
+                <div style={{maxWidth:"78%"}}>
+                  <div style={{padding:"10px 14px",borderRadius:isUser?"18px 18px 4px 18px":"18px 18px 18px 4px",background:isUser?"linear-gradient(135deg,#6366f1,#8b5cf6)":"rgba(255,255,255,.06)",color:isUser?"#fff":"#dde4f0",fontSize:14.5,lineHeight:1.65,whiteSpace:"pre-wrap",wordBreak:"break-word",border:isUser?"none":"1px solid rgba(255,255,255,.07)"}}>
+                    {msg.content}
+                  </div>
+                  {!isUser && msg.didSearch && <div style={{fontSize:11,color:"#818cf8",marginTop:3}}>🔍 web araması yapıldı</div>}
+                </div>
+              </div>
+            );
+          })}
           {loading && (
-            <div style={{ display: "flex", alignItems: "flex-end", gap: 8, marginBottom: 14, animation: "aria-fadein .2s ease" }}>
-              <Avatar size={30} />
-              <div style={{
-                background: "rgba(255,255,255,.05)", border: "1px solid rgba(255,255,255,.07)",
-                borderRadius: "18px 18px 18px 4px", padding: "0 14px",
-              }}>
-                <TypingDots />
+            <div style={{display:"flex",alignItems:"flex-end",gap:8,marginBottom:14}}>
+              <Avatar />
+              <div style={{background:"rgba(255,255,255,.06)",border:"1px solid rgba(255,255,255,.07)",borderRadius:"18px 18px 18px 4px",padding:"12px 16px",display:"flex",gap:5}}>
+                {[0,1,2].map(function(i){return <div key={i} style={{width:7,height:7,borderRadius:"50%",background:"#818cf8",animation:"bounce 1.2s infinite",animationDelay:(i*0.18)+"s"}} />;}) }
               </div>
             </div>
           )}
-
-          {error && (
-            <div style={{
-              background: "rgba(239,68,68,.09)", border: "1px solid rgba(239,68,68,.23)",
-              borderRadius: 12, padding: "10px 14px", color: "#fca5a5", fontSize: 13, marginBottom: 10,
-              animation: "aria-fadein .3s ease",
-            }}>{error}</div>
-          )}
-
-          {isDragging && (
-            <div style={{
-              position: "fixed", inset: 0, background: "rgba(99,102,241,.12)",
-              display: "flex", alignItems: "center", justifyContent: "center",
-              pointerEvents: "none", zIndex: 300,
-            }}>
-              <div style={{
-                background: "#1e1e3a", border: "2px dashed #6366f1",
-                borderRadius: 20, padding: "32px 48px", textAlign: "center",
-              }}>
-                <div style={{ fontSize: 36, marginBottom: 8 }}>📂</div>
-                <div style={{ color: "#a5b4fc", fontWeight: 700, fontSize: 16 }}>Dosyayı bırak</div>
-                <div style={{ color: "#64748b", fontSize: 12, marginTop: 4 }}>Resim, PDF veya metin dosyası</div>
-              </div>
-            </div>
-          )}
-
+          {error && <div style={{background:"rgba(239,68,68,.1)",border:"1px solid rgba(239,68,68,.2)",borderRadius:10,padding:"10px 14px",color:"#fca5a5",fontSize:13,marginBottom:10}}>{error}</div>}
           <div ref={bottomRef} />
         </div>
       </div>
 
-      {/* ── Input ── */}
-      <div style={{
-        padding: "10px 16px 14px",
-        borderTop: "1px solid rgba(255,255,255,.055)",
-        background: "rgba(11,11,24,.92)", backdropFilter: "blur(14px)",
-      }}>
-        <div style={{ maxWidth: 720, margin: "0 auto" }}>
-          {pendingFiles.length > 0 && (
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 8 }}>
-              {pendingFiles.map((f, i) => (
-                <FileChip key={i} file={f} onRemove={() => setPendingFiles(p => p.filter((_, j) => j !== i))} />
-              ))}
-            </div>
-          )}
-
-          <div style={{
-            display: "flex", gap: 8, alignItems: "flex-end",
-            background: "rgba(255,255,255,.05)",
-            border: "1px solid rgba(99,102,241,.2)",
-            borderRadius: 16, padding: "7px 7px 7px 13px",
-            boxShadow: "0 0 28px rgba(99,102,241,.06)",
-          }}>
-            <button
-              onClick={() => fileInputRef.current?.click()}
-              title="Dosya veya resim ekle"
-              style={{
-                background: "none", border: "none", color: "#6366f1",
-                cursor: "pointer", fontSize: 19, padding: "3px 1px", flexShrink: 0,
-                opacity: .75, transition: "opacity .15s",
-              }}
-              onMouseEnter={e => e.currentTarget.style.opacity = 1}
-              onMouseLeave={e => e.currentTarget.style.opacity = .75}
-            >📎</button>
-            <input
-              ref={fileInputRef} type="file" multiple
-              accept="image/*,.pdf,.txt,.md,.csv,.json,.js,.py,.html,.css"
-              style={{ display: "none" }}
-              onChange={e => { handleFiles(e.target.files); e.target.value = ""; }}
-            />
-
-            <textarea
-              ref={textareaRef}
-              value={input}
-              onChange={e => {
-                setInput(e.target.value);
-                e.target.style.height = "auto";
-                e.target.style.height = Math.min(e.target.scrollHeight, 130) + "px";
-              }}
-              onKeyDown={handleKey}
-              placeholder="Irmak'a bir şey sor… veya dosya sürükle"
-              rows={1}
-              style={{
-                flex: 1, background: "transparent", border: "none", outline: "none",
-                color: "#dde4f0", fontSize: 15, lineHeight: 1.55,
-                fontFamily: "inherit", padding: "5px 0", minHeight: 30, maxHeight: 130,
-                overflowY: "auto",
-              }}
-            />
-
-            <button
-              onClick={() => sendMessage()}
-              disabled={(!input.trim() && pendingFiles.length === 0) || loading}
-              style={{
-                width: 37, height: 37, borderRadius: 10, border: "none", flexShrink: 0,
-                background: (input.trim() || pendingFiles.length > 0) && !loading
-                  ? "linear-gradient(135deg,#6366f1,#8b5cf6)"
-                  : "rgba(255,255,255,.07)",
-                color: (input.trim() || pendingFiles.length > 0) && !loading ? "#fff" : "#334155",
-                cursor: (input.trim() || pendingFiles.length > 0) && !loading ? "pointer" : "not-allowed",
-                display: "flex", alignItems: "center", justifyContent: "center",
-                fontSize: 17, transition: "all .18s",
-                boxShadow: (input.trim() || pendingFiles.length > 0) && !loading ? "0 4px 14px rgba(99,102,241,.35)" : "none",
-              }}>↑</button>
-          </div>
-          <div style={{ textAlign: "center", fontSize: 11, color: "#1e293b", marginTop: 6 }}>
-            Enter → gönder · Shift+Enter → yeni satır · 📎 resim/PDF/metin ekle · sürükle-bırak
-          </div>
+      <div style={{padding:"10px 16px 16px",borderTop:"1px solid rgba(255,255,255,.06)",background:"rgba(11,11,24,.9)"}}>
+        <div style={{maxWidth:680,margin:"0 auto",display:"flex",gap:8,alignItems:"flex-end",background:"rgba(255,255,255,.05)",border:"1px solid rgba(99,102,241,.2)",borderRadius:16,padding:"7px 7px 7px 13px"}}>
+          <textarea ref={textareaRef} value={input} onChange={function(e){setInput(e.target.value);e.target.style.height="auto";e.target.style.height=Math.min(e.target.scrollHeight,120)+"px";}} onKeyDown={handleKey} placeholder="Irmak'a bir şey sor…" rows={1} style={{flex:1,background:"transparent",border:"none",outline:"none",color:"#dde4f0",fontSize:15,lineHeight:1.55,fontFamily:"inherit",padding:"5px 0",minHeight:30,maxHeight:120,overflowY:"auto"}} />
+          <button onClick={function(){sendMessage();}} disabled={!input.trim()||loading} style={{width:36,height:36,borderRadius:10,border:"none",background:input.trim()&&!loading?"linear-gradient(135deg,#6366f1,#8b5cf6)":"rgba(255,255,255,.07)",color:input.trim()&&!loading?"#fff":"#334155",cursor:input.trim()&&!loading?"pointer":"not-allowed",display:"flex",alignItems:"center",justifyContent:"center",fontSize:17,flexShrink:0}}>↑</button>
         </div>
       </div>
     </div>
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById('root'));
-root.render(<App />);
+ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(App, null));
 </script>
 </body>
 </html>
